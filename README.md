@@ -1,4 +1,4 @@
-# Terminal-Native Coding Agent
+# PilotCLI
 
 A powerful, lightweight, terminal-native autonomous coding agent built in TypeScript. It uses a Plan-Act-Observe loop powered by Groq's LLaMA 3.3 model to autonomously edit code, read files, and execute shell commands directly in your local environment.
 
