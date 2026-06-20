@@ -1,0 +1,15 @@
+# Environment Variables
+.env
+.env.local
+
+# Node
+node_modules/
+dist/
+npm-debug.log
+
+# OS generated files
+.DS_Store
+
+# IDEs
+.vscode/
+.idea/
