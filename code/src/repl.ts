@@ -6,6 +6,7 @@ export type Command =
   | { kind: "run"; task: string }
   | { kind: "eval" }
   | { kind: "help" }
+  | { kind: "compact" }
   | { kind: "quit" }
   | { kind: "unknown"; raw: string };
 
@@ -14,6 +15,7 @@ export function parseCommand(line: string): Command {
   if (!trimmed) return { kind: "help" };
   if (trimmed === "quit" || trimmed === "exit") return { kind: "quit" };
   if (trimmed === "help" || trimmed === "?") return { kind: "help" };
+  if (trimmed === "compact") return { kind: "compact" };
   if (trimmed === "eval") return { kind: "eval" };
   const m = /^run\s+(.+)$/.exec(trimmed);
   if (m) return { kind: "run", task: m[1] };
@@ -25,6 +27,7 @@ export function helpText(): string {
     "harness commands:",
     "  run <task>   plan/act/observe loop for one task against the live model",
     "  eval         run the offline eval and print pass/fail counts",
+    "  compact      summarize the agent's history to save context",
     "  help         show this message",
     "  quit         exit",
   ].join("\n");
@@ -65,6 +68,48 @@ export async function repl(sandbox: string): Promise<void> {
     if (cmd.kind === "eval") {
       const e = await runEval(sandbox);
       console.log(`eval: passed=${e.passed} failed=${e.failed}`);
+      continue;
+    }
+    if (cmd.kind === "compact") {
+      if (!agentState) {
+        console.log("No agent state to compact. Run a task first.");
+        continue;
+      }
+      console.log("Compacting memory (this may take a few seconds)...");
+      const apiKey = process.env.GROQ_API_KEY;
+      if (!apiKey) {
+        console.error("GROQ_API_KEY environment variable is not set.");
+        continue;
+      }
+      
+      const traceStr = JSON.stringify(agentState.trace.filter((t: any) => t.event === 'tool' || t.event === 'start'), null, 2);
+      const prompt = `You are an AI assistant. Summarize the following execution trace and current goal into a concise paragraph describing what has been accomplished and the current state of the project. Goal: ${agentState.plan.goal}\nTrace: ${traceStr}`;
+      
+      try {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${apiKey}`
+          },
+          body: JSON.stringify({
+            model: "llama-3.3-70b-versatile",
+            messages: [{ role: "user", content: prompt }]
+          })
+        });
+        
+        if (!res.ok) {
+          throw new Error(`Groq API error: ${res.status} ${await res.text()}`);
+        }
+        const data = await res.json();
+        const summary = data.choices?.[0]?.message?.content?.trim() || "Summary failed.";
+        
+        agentState.plan.goal = `[COMPACTED HISTORY]: ${summary}`;
+        agentState.trace = [];
+        console.log(`\\n[Memory Compacted]\\n${summary}\\n`);
+      } catch (err: any) {
+        console.error(`Failed to compact: ${err.message}`);
+      }
       continue;
     }
     if (cmd.kind === "run") {
