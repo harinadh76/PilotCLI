@@ -10,31 +10,37 @@ export async function runAgent(
   task: string,
   sandbox: string,
   askApproval?: AskApprovalFn,
-  injectedModel?: Model
+  injectedModel?: Model,
+  state?: any
 ): Promise<RunResult> {
-  const plan = new PlanState(task);
-  const budget = new Budget();
-  const hooks = new HookBus();
-  const trace: HookPayload[] = [];
+  const plan: PlanState = state?.plan ?? new PlanState(task);
+  if (state?.plan) {
+    plan.goal = `${plan.goal}\n[NEW TASK]: ${task}`;
+  }
+  const budget = state?.budget ?? new Budget();
+  const hooks = state?.hooks ?? new HookBus();
+  const trace: HookPayload[] = state?.trace ?? [];
   const model: Model = injectedModel ?? new LiveModel();
 
-  hooks.on("PreToolUse", destructiveGuard);
-  hooks.on("PostToolUse", (p) => {
-    trace.push({ event: "tool", ...p });
-    return p;
-  });
-  hooks.on("SessionStart", (p) => {
-    trace.push({ event: "start", ...p });
-    return p;
-  });
-  hooks.on("SessionEnd", (p) => {
-    trace.push({ event: "end", ...p });
-    return p;
-  });
-  hooks.on("Stop", (p) => {
-    trace.push({ event: "stop", ...p });
-    return p;
-  });
+  if (!state) {
+    hooks.on("PreToolUse", destructiveGuard);
+    hooks.on("PostToolUse", (p: HookPayload) => {
+      trace.push({ event: "tool", ...p });
+      return p;
+    });
+    hooks.on("SessionStart", (p: HookPayload) => {
+      trace.push({ event: "start", ...p });
+      return p;
+    });
+    hooks.on("SessionEnd", (p: HookPayload) => {
+      trace.push({ event: "end", ...p });
+      return p;
+    });
+    hooks.on("Stop", (p: HookPayload) => {
+      trace.push({ event: "stop", ...p });
+      return p;
+    });
+  }
 
   hooks.fire("SessionStart", { task, sandbox, startedAt: Date.now() });
 
@@ -119,5 +125,6 @@ export async function runAgent(
     budget: budget.snapshot(),
     trace,
     passed: completed && allDone,
+    state: { plan, budget, hooks, trace }
   };
 }

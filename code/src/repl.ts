@@ -52,6 +52,8 @@ export async function repl(sandbox: string): Promise<void> {
     }
   };
 
+  let agentState: any;
+
   while (true) {
     const line = await ask("agent> ");
     const cmd = parseCommand(line);
@@ -67,7 +69,8 @@ export async function repl(sandbox: string): Promise<void> {
     }
     if (cmd.kind === "run") {
       console.log(`Starting agent loop for task: ${cmd.task}`);
-      const r = await runAgent(cmd.task, sandbox, askApproval);
+      const r = await runAgent(cmd.task, sandbox, askApproval, undefined, agentState);
+      agentState = r.state;
       
       // If the agent crashed, print the error so it's not silently hidden!
       const errorEvent = r.trace.find(t => t.event === "stop" && t.reason === "model_error");

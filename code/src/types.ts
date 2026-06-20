@@ -42,4 +42,5 @@ export type RunResult = {
   budget: BudgetSnapshot;
   trace: HookPayload[];
   passed: boolean;
+  state: any;
 };
