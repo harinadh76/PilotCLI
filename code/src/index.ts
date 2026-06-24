@@ -29,7 +29,7 @@ async function main(): Promise<void> {
     await repl(sandbox);
     return;
   }
-  const task = "demonstrate the plan-act-observe loop without network calls";
+  const task = "demonstrate the plan-act-observe loop";
   // For non-interactive eval we don't pass askApproval, so it automatically approves
   const result = await runAgent(task, sandbox);
   console.log(result.plan);

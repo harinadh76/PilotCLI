@@ -1,5 +1,6 @@
 import * as readline from "node:readline";
 import { runAgent } from "./harness.ts";
+import { LiveModel } from "./model.ts";
 import { runEval } from "./eval.ts";
 
 export type Command =
@@ -8,6 +9,10 @@ export type Command =
   | { kind: "help" }
   | { kind: "compact" }
   | { kind: "quit" }
+  | { kind: "provider"; url: string }
+  | { kind: "model"; name: string }
+  | { kind: "apikey"; key: string }
+  | { kind: "status" }
   | { kind: "unknown"; raw: string };
 
 export function parseCommand(line: string): Command {
@@ -17,6 +22,13 @@ export function parseCommand(line: string): Command {
   if (trimmed === "help" || trimmed === "?") return { kind: "help" };
   if (trimmed === "compact") return { kind: "compact" };
   if (trimmed === "eval") return { kind: "eval" };
+  if (trimmed === "status") return { kind: "status" };
+  const mProv = /^provider\s+(.+)$/.exec(trimmed);
+  if (mProv) return { kind: "provider", url: mProv[1] };
+  const mMod = /^model\s+(.+)$/.exec(trimmed);
+  if (mMod) return { kind: "model", name: mMod[1] };
+  const mKey = /^apikey\s+(.+)$/.exec(trimmed);
+  if (mKey) return { kind: "apikey", key: mKey[1] };
   const m = /^run\s+(.+)$/.exec(trimmed);
   if (m) return { kind: "run", task: m[1] };
   return { kind: "unknown", raw: trimmed };
@@ -28,6 +40,10 @@ export function helpText(): string {
     "  run <task>   plan/act/observe loop for one task against the live model",
     "  eval         run the offline eval and print pass/fail counts",
     "  compact      summarize the agent's history to save context",
+    "  provider <U> set OpenAI-compatible endpoint URL",
+    "  model <M>    set model name (e.g., llama-3.3-70b-versatile)",
+    "  apikey <K>   set API key",
+    "  status       show current configuration",
     "  help         show this message",
     "  quit         exit",
   ].join("\n");
@@ -56,6 +72,9 @@ export async function repl(sandbox: string): Promise<void> {
   };
 
   let agentState: any;
+  let currentProviderUrl = "https://api.groq.com/openai/v1/chat/completions";
+  let currentModelName = "llama-3.3-70b-versatile";
+  let currentApiKey = process.env.GROQ_API_KEY || process.env.API_KEY || "";
 
   while (true) {
     const line = await ask("agent> ");
@@ -76,9 +95,9 @@ export async function repl(sandbox: string): Promise<void> {
         continue;
       }
       console.log("Compacting memory (this may take a few seconds)...");
-      const apiKey = process.env.GROQ_API_KEY;
-      if (!apiKey) {
-        console.error("GROQ_API_KEY environment variable is not set.");
+      const apiKey = currentApiKey;
+      if (!apiKey && currentProviderUrl.includes("groq.com")) {
+        console.error("API key is not set. Use 'apikey <key>' to set it.");
         continue;
       }
       
@@ -86,14 +105,14 @@ export async function repl(sandbox: string): Promise<void> {
       const prompt = `You are an AI assistant. Summarize the following execution trace and current goal into a concise paragraph describing what has been accomplished and the current state of the project. Goal: ${agentState.plan.goal}\nTrace: ${traceStr}`;
       
       try {
-        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        const res = await fetch(currentProviderUrl, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "Authorization": `Bearer ${apiKey}`
           },
           body: JSON.stringify({
-            model: "llama-3.3-70b-versatile",
+            model: currentModelName,
             messages: [{ role: "user", content: prompt }]
           })
         });
@@ -112,9 +131,32 @@ export async function repl(sandbox: string): Promise<void> {
       }
       continue;
     }
+    if (cmd.kind === "provider") {
+      currentProviderUrl = cmd.url;
+      console.log(`[Switched provider URL to ${currentProviderUrl}]`);
+      continue;
+    }
+    if (cmd.kind === "model") {
+      currentModelName = cmd.name;
+      console.log(`[Switched model to ${currentModelName}]`);
+      continue;
+    }
+    if (cmd.kind === "apikey") {
+      currentApiKey = cmd.key;
+      console.log(`[API Key updated]`);
+      continue;
+    }
+    if (cmd.kind === "status") {
+      console.log(`Current Configuration:`);
+      console.log(`  Provider URL : ${currentProviderUrl}`);
+      console.log(`  Model        : ${currentModelName}`);
+      console.log(`  API Key      : ${currentApiKey ? '***SET***' : 'NOT SET'}`);
+      continue;
+    }
     if (cmd.kind === "run") {
       console.log(`Starting agent loop for task: ${cmd.task}`);
-      const r = await runAgent(cmd.task, sandbox, askApproval, undefined, agentState);
+      const liveModel = new LiveModel(currentProviderUrl, currentApiKey, currentModelName);
+      const r = await runAgent(cmd.task, sandbox, askApproval, liveModel, agentState);
       agentState = r.state;
       
       // If the agent crashed, print the error so it's not silently hidden!

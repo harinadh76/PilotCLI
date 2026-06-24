@@ -10,6 +10,10 @@ export class PlanState {
   }
 
   rewrite(items: TodoItem[]): void {
+    if (!Array.isArray(items)) {
+      this.items = [];
+      return;
+    }
     this.items = items.map((it) => ({ ...it }));
   }
 
@@ -22,7 +26,7 @@ export class PlanState {
     };
     const lines = [`GOAL: ${this.goal}`];
     for (const it of this.items) {
-      lines.push(`  [${mark[it.status]}] ${it.id}. ${it.description}`);
+      lines.push(`  [${mark[it.status as Status] ?? "?"}] ${it.id}. ${it.description}`);
     }
     return lines.join("\n");
   }

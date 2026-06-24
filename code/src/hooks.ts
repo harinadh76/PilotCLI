@@ -24,7 +24,9 @@ export class HookBus {
 
   fire(event: HookEvent, payload: HookPayload): HookPayload {
     let current = payload;
-    for (const fn of this.hooks.get(event)!) {
+    const fns = this.hooks.get(event);
+    if (!fns) return current;
+    for (const fn of fns) {
       current = fn(current) ?? current;
     }
     return current;

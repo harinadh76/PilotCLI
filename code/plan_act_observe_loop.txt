@@ -1,1 +1,1 @@
-Demonstrating the plan-act-observe loop without network calls
+Demonstrating the plan-act-observe loop
