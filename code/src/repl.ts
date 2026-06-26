@@ -5,6 +5,7 @@ import { runEval } from "./eval.ts";
 
 export type Command =
   | { kind: "run"; task: string }
+  | { kind: "chat"; message: string }
   | { kind: "eval" }
   | { kind: "help" }
   | { kind: "compact" }
@@ -29,6 +30,8 @@ export function parseCommand(line: string): Command {
   if (mMod) return { kind: "model", name: mMod[1] };
   const mKey = /^apikey\s+(.+)$/.exec(trimmed);
   if (mKey) return { kind: "apikey", key: mKey[1] };
+  const mChat = /^chat\s+(.+)$/.exec(trimmed);
+  if (mChat) return { kind: "chat", message: mChat[1] };
   const m = /^run\s+(.+)$/.exec(trimmed);
   if (m) return { kind: "run", task: m[1] };
   return { kind: "unknown", raw: trimmed };
@@ -38,6 +41,7 @@ export function helpText(): string {
   return [
     "harness commands:",
     "  run <task>   plan/act/observe loop for one task against the live model",
+    "  chat <msg>   chat directly with the model without running tools",
     "  eval         run the offline eval and print pass/fail counts",
     "  compact      summarize the agent's history to save context",
     "  provider <U> set OpenAI-compatible endpoint URL",
@@ -75,6 +79,7 @@ export async function repl(sandbox: string): Promise<void> {
   let currentProviderUrl = "https://api.groq.com/openai/v1/chat/completions";
   let currentModelName = "llama-3.3-70b-versatile";
   let currentApiKey = process.env.GROQ_API_KEY || process.env.API_KEY || "";
+  let chatHistory: { role: string; content: string }[] = [];
 
   while (true) {
     const line = await ask("agent> ");
@@ -151,6 +156,39 @@ export async function repl(sandbox: string): Promise<void> {
       console.log(`  Provider URL : ${currentProviderUrl}`);
       console.log(`  Model        : ${currentModelName}`);
       console.log(`  API Key      : ${currentApiKey ? '***SET***' : 'NOT SET'}`);
+      continue;
+    }
+    if (cmd.kind === "chat") {
+      const apiKey = currentApiKey;
+      if (!apiKey && currentProviderUrl.includes("groq.com")) {
+        console.error("API key is not set. Use 'apikey <key>' to set it.");
+        continue;
+      }
+      chatHistory.push({ role: "user", content: cmd.message });
+      try {
+        const res = await fetch(currentProviderUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${apiKey}`
+          },
+          body: JSON.stringify({
+            model: currentModelName,
+            messages: chatHistory
+          })
+        });
+        
+        if (!res.ok) {
+          throw new Error(`API error: ${res.status} ${await res.text()}`);
+        }
+        const data = await res.json();
+        const reply = data.choices?.[0]?.message?.content?.trim() || "";
+        console.log(`\x1b[32m[Model]:\x1b[0m ${reply}`);
+        chatHistory.push({ role: "assistant", content: reply });
+      } catch (err: any) {
+        console.error(`Chat failed: ${err.message}`);
+        chatHistory.pop();
+      }
       continue;
     }
     if (cmd.kind === "run") {
