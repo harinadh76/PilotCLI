@@ -33,9 +33,9 @@ export class PlanState {
 }
 
 export class Budget {
-  maxTurns = 50;
-  maxTokens = 200_000;
-  maxDollars = 5.0;
+  maxTurns = process.env.PILOT_MAX_TURNS ? Number(process.env.PILOT_MAX_TURNS) : 50;
+  maxTokens = process.env.PILOT_MAX_TOKENS ? Number(process.env.PILOT_MAX_TOKENS) : 200_000;
+  maxDollars = process.env.PILOT_MAX_DOLLARS ? Number(process.env.PILOT_MAX_DOLLARS) : 5.0;
   turnsUsed = 0;
   tokensUsed = 0;
   dollarsUsed = 0;

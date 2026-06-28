@@ -23,13 +23,17 @@ export class LiveModel implements Model {
 
     const systemPrompt = `You are a terminal-native coding agent.
 Your task is to achieve the user's goal by using tools.
-At each turn, you must rewrite the ENTIRE plan state, and optionally provide exactly ONE tool call to execute.
+At each turn, you must rewrite the ENTIRE plan state. If you need to take an action, provide exactly ONE tool call to execute.
+If you have achieved the user's goal and are completely finished, set "tool" to null and provide a "final_answer" to the user.
 
 Available Tools:
 1. read_file(path: string): Read a file.
 2. write_file(path: string, content: string): Write to a file.
 3. edit_file(path: string, start_line: number, end_line: number, replacement: string): Replace lines start_line to end_line (1-indexed) with replacement content.
-4. run_shell(cmd: string): Run a shell command in the sandbox.
+4. list_dir(path: string): List contents of a directory.
+5. grep_search(path: string, pattern: string): Search for a string pattern in a file or directory.
+6. search_web(query: string): Search the internet for answers to errors or code syntax.
+7. run_shell(cmd: string): Run a shell command in the sandbox.
 
 Your response MUST be a raw JSON object with this exact schema (no markdown formatting, just JSON):
 {
@@ -42,9 +46,10 @@ Your response MUST be a raw JSON object with this exact schema (no markdown form
     }
   ],
   "tool": {
-    "name": "read_file" | "write_file" | "edit_file" | "run_shell",
+    "name": "read_file" | "write_file" | "edit_file" | "list_dir" | "grep_search" | "search_web" | "run_shell",
     "args": { ... }
-  } // or null if you are completely finished
+  }, // or null if you are completely finished
+  "final_answer": "Your final summary or answer to the user. Required if tool is null."
 }
 
 Current Goal: ${plan.goal}
@@ -119,11 +124,17 @@ ${traceStr}
     const completionTokens = data.usage?.completion_tokens || Math.floor(textResp.length / 4);
     const cost = 0; // Free tier
 
+    let finalAnswer = parsed?.final_answer;
+    if (parsed?.tool === null && !finalAnswer) {
+      finalAnswer = "Task completed. (The agent forgot to provide a final summary message).";
+    }
+
     return {
       plan: parsed?.plan || [],
       tool: parsed?.tool || null,
       tokens: promptTokens + completionTokens,
-      cost: cost
+      cost: cost,
+      final_answer: finalAnswer
     };
   }
 }

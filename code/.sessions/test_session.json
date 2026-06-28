@@ -1,0 +1,69 @@
+{
+  "agentState": {
+    "plan": {
+      "goal": "[COMPACTED HISTORY]: The project has accomplished several tasks. Initially, it listed the files in the current directory, which include `.env`, `demo.txt`, `node_modules`, `package-lock.json`, `package.json`, `src`, `test.txt`, `tests`, and `tsconfig.json`. It also listed the files inside the `src` directory, revealing several TypeScript files. A search for the word \"LiveModel\" in the `src` directory using `grep` found multiple occurrences in files such as `eval.ts`, `model.ts`, `repl.ts`, `index.ts`, and `harness.ts`. Additionally, a file named `testing123.txt` was created with 5 lines of random text, and a shell command was executed to echo \"Hello from the agent\". The current state of the project is that all previous tasks have been completed, and the system is now awaiting new instructions, with the current goal being to identify the files in the directory, which has already been accomplished.",
+      "items": [
+        {
+          "id": 1,
+          "description": "List files in the current directory",
+          "status": "done",
+          "note": "Completed"
+        },
+        {
+          "id": 2,
+          "description": "List files in the src directory",
+          "status": "done",
+          "note": "Completed"
+        },
+        {
+          "id": 3,
+          "description": "Search for 'LiveModel' in the src directory",
+          "status": "done",
+          "note": "Completed"
+        },
+        {
+          "id": 4,
+          "description": "Create a file called testing123.txt",
+          "status": "done",
+          "note": "Completed"
+        },
+        {
+          "id": 5,
+          "description": "Execute a shell command to echo 'Hello from the agent'",
+          "status": "done",
+          "note": "Completed"
+        },
+        {
+          "id": 6,
+          "description": "Summarize previous messages",
+          "status": "in_progress",
+          "note": "Current task"
+        }
+      ]
+    },
+    "budget": {
+      "turnsUsed": 14,
+      "tokensUsed": 24647,
+      "dollarsUsed": 0
+    },
+    "trace": []
+  },
+  "chatHistory": [
+    {
+      "role": "user",
+      "content": "I love the color purple."
+    },
+    {
+      "role": "assistant",
+      "content": "Purple is a beautiful and rich color that can evoke feelings of luxury, creativity, and wisdom. It's a unique and versatile color that can range from soft, pastel shades to deep, rich tones.\n\nWhat is it about the color purple that you love? Is it the way it looks in nature, such as in flowers or sunsets? Or do you associate it with a particular object, memory, or emotional experience?\n\nDo you have a favorite shade of purple, such as lavender, lilac, or plum? Or do you like to use purple in your fashion, home decor, or art?"
+    },
+    {
+      "role": "user",
+      "content": "summarize my previous messages"
+    },
+    {
+      "role": "assistant",
+      "content": "You've only sent one message so far, which is:\n\n\"I love the color purple.\""
+    }
+  ]
+}

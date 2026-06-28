@@ -4,7 +4,7 @@ import { LiveModel, type Model } from "./model.ts";
 import { TOOLS } from "./tools.ts";
 import type { HookPayload, RunResult } from "./types.ts";
 
-export type AskApprovalFn = (toolName: string, args: any) => Promise<boolean>;
+export type AskApprovalFn = (toolName: string, args: any) => Promise<{ approved: boolean; modifiedArgs?: any } | boolean>;
 
 export async function runAgent(
   task: string,
@@ -22,7 +22,7 @@ export async function runAgent(
   const trace: HookPayload[] = state?.trace ?? [];
   const model: Model = injectedModel ?? new LiveModel();
 
-  if (!state) {
+  if (!state?.hooks) {
     hooks.on("PreToolUse", destructiveGuard);
     hooks.on("PostToolUse", (p: HookPayload) => {
       trace.push({ event: "tool", ...p });
@@ -46,6 +46,7 @@ export async function runAgent(
 
   let turn = 0;
   let completed = false;
+  let finalAnswer: string | undefined;
   while (true) {
     const limit = budget.exceeded();
     if (limit) {
@@ -74,13 +75,17 @@ export async function runAgent(
     if (step.tool === null) {
       hooks.fire("Stop", { reason: "complete", turn });
       completed = true;
+      finalAnswer = step.final_answer;
       break;
     }
 
     const { name, args } = step.tool;
 
+    let finalArgs = args;
+
     if (askApproval) {
-      const approved = await askApproval(name, args);
+      const resp = await askApproval(name, args);
+      const approved = typeof resp === 'boolean' ? resp : resp.approved;
       if (!approved) {
         hooks.fire("PostToolUse", {
           tool: name,
@@ -90,9 +95,12 @@ export async function runAgent(
         turn += 1;
         continue;
       }
+      if (typeof resp === 'object' && resp.modifiedArgs) {
+        finalArgs = resp.modifiedArgs;
+      }
     }
 
-    const pre = hooks.fire("PreToolUse", { tool: name, args });
+    const pre = hooks.fire("PreToolUse", { tool: name, args: finalArgs });
     if (pre.blocked) {
       hooks.fire("PostToolUse", {
         tool: name,
@@ -107,7 +115,7 @@ export async function runAgent(
       if (!TOOLS[name]) {
         throw new Error(`Tool ${name} is not available.`);
       }
-      const result = TOOLS[name](sandbox, args);
+      const result = TOOLS[name](sandbox, finalArgs);
       hooks.fire("PostToolUse", { tool: name, ok: true, bytes: result.length, output: result });
     } catch (err) {
       const e = err as Error;
@@ -125,6 +133,7 @@ export async function runAgent(
     budget: budget.snapshot(),
     trace,
     passed: completed && allDone,
-    state: { plan, budget, hooks, trace }
+    state: { plan, budget, hooks, trace },
+    finalAnswer
   };
 }

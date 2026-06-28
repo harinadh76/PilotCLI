@@ -1,6 +1,6 @@
-import { readFileSync, writeFileSync, realpathSync } from "node:fs";
+import { readFileSync, writeFileSync, realpathSync, readdirSync } from "node:fs";
 import * as path from "node:path";
-import { execSync } from "node:child_process";
+import { execSync, spawnSync } from "node:child_process";
 import { z } from "zod";
 import type { ToolArgs, ToolFn } from "./types.ts";
 
@@ -14,6 +14,8 @@ export const EditFileArgs = z.object({
   end_line: z.number().int().min(1),
   replacement: z.string()
 });
+export const ListDirArgs = z.object({ path: z.string().min(1) });
+export const GrepSearchArgs = z.object({ path: z.string().min(1), pattern: z.string().min(1) });
 export const RunShellArgs = z.object({ cmd: z.string().min(1) });
 
 export function toolReadFile(sandbox: string, args: ToolArgs): string {
@@ -70,6 +72,62 @@ export function toolEditFile(sandbox: string, args: ToolArgs): string {
   return `Successfully edited ${parsed.path} from line ${parsed.start_line} to ${parsed.end_line}`;
 }
 
+export function toolListDir(sandbox: string, args: ToolArgs): string {
+  const parsed = ListDirArgs.parse(args);
+  const candidate = path.resolve(sandbox, parsed.path);
+  let full: string;
+  try {
+    full = realpathSync(candidate);
+  } catch (err) {
+    full = candidate;
+  }
+  try {
+    const entries = readdirSync(full, { withFileTypes: true });
+    const result = entries.map(e => ({ name: e.name, isDir: e.isDirectory() }));
+    const output = JSON.stringify(result, null, 2);
+    return output.slice(0, TRUNCATE_BYTES);
+  } catch (err: any) {
+    return `Cannot list directory: ${err.message}`;
+  }
+}
+
+export function toolGrepSearch(sandbox: string, args: ToolArgs): string {
+  const parsed = GrepSearchArgs.parse(args);
+  const candidate = path.resolve(sandbox, parsed.path);
+  let full: string;
+  try {
+    full = realpathSync(candidate);
+  } catch (err) {
+    full = candidate;
+  }
+  const res = spawnSync("grep", ["-rnI", parsed.pattern, full], { cwd: sandbox, encoding: "utf8", timeout: 30000 });
+  if (res.error) {
+    return `error: ${res.error.message}`.slice(0, TRUNCATE_BYTES);
+  }
+  if (res.status === 1 && !res.stdout && !res.stderr) {
+    return "No matches found.";
+  }
+  const stdout = res.stdout ? String(res.stdout) : "";
+  const stderr = res.stderr ? String(res.stderr) : "";
+  const out = stdout || stderr;
+  return out.slice(0, TRUNCATE_BYTES);
+}
+
+export function toolSearchWeb(_sandbox: string, args: ToolArgs): string {
+  const query = (args as any).query;
+  if (!query || typeof query !== "string") return "Error: Missing query string";
+  try {
+    const url = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json`;
+    const res = spawnSync("curl", ["-sL", url], { encoding: "utf8", timeout: 10000 });
+    if (res.error) return `Error fetching search results: ${res.error.message}`;
+    const data = JSON.parse(res.stdout);
+    const abstractText = data.AbstractText || data.RelatedTopics?.[0]?.Text || "No instant answer found for this query.";
+    return abstractText.slice(0, TRUNCATE_BYTES);
+  } catch (err: any) {
+    return `Error: ${err.message}`;
+  }
+}
+
 export function toolRunShell(sandbox: string, args: ToolArgs): string {
   const parsed = RunShellArgs.parse(args);
   try {
@@ -87,5 +145,8 @@ export const TOOLS: Record<string, ToolFn> = {
   read_file: toolReadFile,
   write_file: toolWriteFile,
   edit_file: toolEditFile,
+  list_dir: toolListDir,
+  grep_search: toolGrepSearch,
+  search_web: toolSearchWeb,
   run_shell: toolRunShell,
 };
