@@ -10,6 +10,10 @@ export class PlanState {
   }
 
   rewrite(items: TodoItem[]): void {
+    if (!Array.isArray(items)) {
+      this.items = [];
+      return;
+    }
     this.items = items.map((it) => ({ ...it }));
   }
 
@@ -22,16 +26,16 @@ export class PlanState {
     };
     const lines = [`GOAL: ${this.goal}`];
     for (const it of this.items) {
-      lines.push(`  [${mark[it.status]}] ${it.id}. ${it.description}`);
+      lines.push(`  [${mark[it.status as Status] ?? "?"}] ${it.id}. ${it.description}`);
     }
     return lines.join("\n");
   }
 }
 
 export class Budget {
-  maxTurns = 50;
-  maxTokens = 200_000;
-  maxDollars = 5.0;
+  maxTurns = process.env.PILOT_MAX_TURNS ? Number(process.env.PILOT_MAX_TURNS) : 50;
+  maxTokens = process.env.PILOT_MAX_TOKENS ? Number(process.env.PILOT_MAX_TOKENS) : 200_000;
+  maxDollars = process.env.PILOT_MAX_DOLLARS ? Number(process.env.PILOT_MAX_DOLLARS) : 5.0;
   turnsUsed = 0;
   tokensUsed = 0;
   dollarsUsed = 0;

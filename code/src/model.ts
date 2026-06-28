@@ -6,16 +6,15 @@ export interface Model {
 }
 
 export class LiveModel implements Model {
-  async step(plan: PlanState, turn: number, trace: HookPayload[]): Promise<ModelTurn> {
-    const apiKey = process.env.GROQ_API_KEY;
-    if (!apiKey) {
-      throw new Error("GROQ_API_KEY environment variable is not set. Please get one from console.groq.com and set it.");
-    }
+  constructor(
+    public providerUrl: string = "https://api.groq.com/openai/v1/chat/completions",
+    public apiKey: string = process.env.GROQ_API_KEY || process.env.API_KEY || "",
+    public modelName: string = "llama-3.3-70b-versatile"
+  ) {}
 
-    // Rate limiting: Groq is very fast, so 2s delay is usually enough to respect their limits
-    if (turn > 0) {
-      console.log("[Rate Limit] Waiting 2s to pace Groq requests...");
-      await new Promise(r => setTimeout(r, 2000));
+  async step(plan: PlanState, _turn: number, trace: HookPayload[]): Promise<ModelTurn> {
+    if (!this.apiKey && this.providerUrl.includes("groq.com")) {
+      throw new Error("GROQ_API_KEY environment variable is not set. Please get one from console.groq.com and set it.");
     }
 
     const traceStr = trace.length > 0
@@ -24,12 +23,17 @@ export class LiveModel implements Model {
 
     const systemPrompt = `You are a terminal-native coding agent.
 Your task is to achieve the user's goal by using tools.
-At each turn, you must rewrite the ENTIRE plan state, and optionally provide exactly ONE tool call to execute.
+At each turn, you must rewrite the ENTIRE plan state. If you need to take an action, provide exactly ONE tool call to execute.
+If you have achieved the user's goal and are completely finished, set "tool" to null and provide a "final_answer" to the user.
 
 Available Tools:
 1. read_file(path: string): Read a file.
 2. write_file(path: string, content: string): Write to a file.
-3. run_shell(cmd: string): Run a shell command in the sandbox.
+3. edit_file(path: string, start_line: number, end_line: number, replacement: string): Replace lines start_line to end_line (1-indexed) with replacement content.
+4. list_dir(path: string): List contents of a directory.
+5. grep_search(path: string, pattern: string): Search for a string pattern in a file or directory.
+6. search_web(query: string): Search the internet for answers to errors or code syntax.
+7. run_shell(cmd: string): Run a shell command in the sandbox.
 
 Your response MUST be a raw JSON object with this exact schema (no markdown formatting, just JSON):
 {
@@ -42,9 +46,10 @@ Your response MUST be a raw JSON object with this exact schema (no markdown form
     }
   ],
   "tool": {
-    "name": "read_file" | "write_file" | "run_shell",
+    "name": "read_file" | "write_file" | "edit_file" | "list_dir" | "grep_search" | "search_web" | "run_shell",
     "args": { ... }
-  } // or null if you are completely finished
+  }, // or null if you are completely finished
+  "final_answer": "Your final summary or answer to the user. Required if tool is null."
 }
 
 Current Goal: ${plan.goal}
@@ -55,11 +60,10 @@ Recent Execution Trace (Tool Outputs):
 ${traceStr}
 `;
 
-    // Note: We use Groq's LLaMA 3 model
-    const url = "https://api.groq.com/openai/v1/chat/completions";
+    const url = this.providerUrl;
 
     const requestBody = {
-      model: "llama-3.3-70b-versatile",
+      model: this.modelName,
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: "Please provide the next plan state and tool call in JSON format." }
@@ -67,18 +71,41 @@ ${traceStr}
       response_format: { type: "json_object" }
     };
 
-    const res = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${apiKey}`
-      },
-      body: JSON.stringify(requestBody)
-    });
+    let res: Response | undefined;
+    let attempt = 0;
+    const maxRetries = 5;
+    let backoffDelay = 1000;
 
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Groq API error: ${res.status} ${text}`);
+    while (attempt < maxRetries) {
+      res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${this.apiKey}`
+        },
+        body: JSON.stringify(requestBody)
+      });
+
+      if (res.status === 429) {
+        const retryAfter = res.headers.get('retry-after');
+        const waitTime = retryAfter ? parseInt(retryAfter, 10) * 1000 : backoffDelay;
+        console.log(`[Rate Limit] 429 Too Many Requests. Retrying in ${waitTime}ms...`);
+        await new Promise(r => setTimeout(r, waitTime));
+        backoffDelay *= 2;
+        attempt++;
+        continue;
+      }
+
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`Groq API error: ${res.status} ${text}`);
+      }
+
+      break;
+    }
+
+    if (!res || !res.ok) {
+      throw new Error(`Groq API error: Rate limit exceeded after ${maxRetries} attempts.`);
     }
 
     const data = await res.json();
@@ -86,7 +113,8 @@ ${traceStr}
 
     let parsed: any;
     try {
-      parsed = JSON.parse(textResp);
+      const cleanResp = textResp.replace(/^```(?:json)?\n?/, "").replace(/\n?```$/, "").trim();
+      parsed = JSON.parse(cleanResp);
     } catch (e) {
       throw new Error("Failed to parse model JSON: " + textResp);
     }
@@ -96,11 +124,17 @@ ${traceStr}
     const completionTokens = data.usage?.completion_tokens || Math.floor(textResp.length / 4);
     const cost = 0; // Free tier
 
+    let finalAnswer = parsed?.final_answer;
+    if (parsed?.tool === null && !finalAnswer) {
+      finalAnswer = "Task completed. (The agent forgot to provide a final summary message).";
+    }
+
     return {
-      plan: parsed.plan || [],
-      tool: parsed.tool || null,
+      plan: parsed?.plan || [],
+      tool: parsed?.tool || null,
       tokens: promptTokens + completionTokens,
-      cost: cost
+      cost: cost,
+      final_answer: finalAnswer
     };
   }
 }

@@ -29,6 +29,7 @@ export type ModelTurn = {
   tool: ToolCall | null;
   tokens: number;
   cost: number;
+  final_answer?: string;
 };
 
 export type BudgetSnapshot = {
@@ -43,4 +44,5 @@ export type RunResult = {
   trace: HookPayload[];
   passed: boolean;
   state: any;
+  finalAnswer?: string;
 };

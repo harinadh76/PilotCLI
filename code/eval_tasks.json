@@ -1,0 +1,8 @@
+[
+  {
+    "task": "List the files in the src folder"
+  },
+  {
+    "task": "Read the contents of demo.txt"
+  }
+]
