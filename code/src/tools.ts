@@ -5,6 +5,12 @@ import { z } from "zod";
 import type { ToolArgs, ToolFn } from "./types.ts";
 
 export const TRUNCATE_BYTES = 4096;
+const TRUNCATION_MSG = "\n\n[... OUTPUT TRUNCATED — use a more specific path or pattern to see full content ...]";
+
+function truncateOutput(data: string): string {
+  if (data.length <= TRUNCATE_BYTES) return data;
+  return data.slice(0, TRUNCATE_BYTES) + TRUNCATION_MSG;
+}
 
 export const ReadFileArgs = z.object({ path: z.string().min(1) });
 export const WriteFileArgs = z.object({ path: z.string().min(1), content: z.string() });
@@ -29,7 +35,7 @@ export function toolReadFile(sandbox: string, args: ToolArgs): string {
     full = candidate;
   }
   const data = readFileSync(full, "utf8");
-  return data.slice(0, TRUNCATE_BYTES);
+  return truncateOutput(data);
 }
 
 export function toolWriteFile(sandbox: string, args: ToolArgs): string {
@@ -85,7 +91,7 @@ export function toolListDir(sandbox: string, args: ToolArgs): string {
     const entries = readdirSync(full, { withFileTypes: true });
     const result = entries.map(e => ({ name: e.name, isDir: e.isDirectory() }));
     const output = JSON.stringify(result, null, 2);
-    return output.slice(0, TRUNCATE_BYTES);
+    return truncateOutput(output);
   } catch (err: any) {
     return `Cannot list directory: ${err.message}`;
   }
@@ -102,7 +108,7 @@ export function toolGrepSearch(sandbox: string, args: ToolArgs): string {
   }
   const res = spawnSync("grep", ["-rnI", parsed.pattern, full], { cwd: sandbox, encoding: "utf8", timeout: 30000 });
   if (res.error) {
-    return `error: ${res.error.message}`.slice(0, TRUNCATE_BYTES);
+    return truncateOutput(`error: ${res.error.message}`);
   }
   if (res.status === 1 && !res.stdout && !res.stderr) {
     return "No matches found.";
@@ -110,7 +116,7 @@ export function toolGrepSearch(sandbox: string, args: ToolArgs): string {
   const stdout = res.stdout ? String(res.stdout) : "";
   const stderr = res.stderr ? String(res.stderr) : "";
   const out = stdout || stderr;
-  return out.slice(0, TRUNCATE_BYTES);
+  return truncateOutput(out);
 }
 
 export function toolSearchWeb(_sandbox: string, args: ToolArgs): string {
@@ -122,7 +128,7 @@ export function toolSearchWeb(_sandbox: string, args: ToolArgs): string {
     if (res.error) return `Error fetching search results: ${res.error.message}`;
     const data = JSON.parse(res.stdout);
     const abstractText = data.AbstractText || data.RelatedTopics?.[0]?.Text || "No instant answer found for this query.";
-    return abstractText.slice(0, TRUNCATE_BYTES);
+    return truncateOutput(abstractText);
   } catch (err: any) {
     return `Error: ${err.message}`;
   }
@@ -132,12 +138,12 @@ export function toolRunShell(sandbox: string, args: ToolArgs): string {
   const parsed = RunShellArgs.parse(args);
   try {
     const out = execSync(parsed.cmd, { cwd: sandbox, stdio: "pipe", encoding: "utf8", timeout: 30000 });
-    return `exit=0\n${out.slice(0, TRUNCATE_BYTES)}`;
+    return truncateOutput(`exit=0\n${out}`);
   } catch (err: any) {
     const stdout = err.stdout ? String(err.stdout) : "";
     const stderr = err.stderr ? String(err.stderr) : "";
-    const out = (stdout + stderr).slice(0, TRUNCATE_BYTES);
-    return `exit=${err.status ?? 1}\n${out}`;
+    const out = stdout + stderr;
+    return truncateOutput(`exit=${err.status ?? 1}\n${out}`);
   }
 }
 

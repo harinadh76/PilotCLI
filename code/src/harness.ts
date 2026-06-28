@@ -119,7 +119,9 @@ export async function runAgent(
       hooks.fire("PostToolUse", { tool: name, ok: true, bytes: result.length, output: result });
     } catch (err) {
       const e = err as Error;
-      hooks.fire("PostToolUse", { tool: name, ok: false, error: e.message });
+      const errorMsg = `[TOOL ERROR] ${name} failed: ${e.message}`;
+      console.error(errorMsg);
+      hooks.fire("PostToolUse", { tool: name, ok: false, error: e.message, output: errorMsg });
     }
     turn += 1;
   }

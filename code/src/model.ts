@@ -9,7 +9,8 @@ export class LiveModel implements Model {
   constructor(
     public providerUrl: string = "https://api.groq.com/openai/v1/chat/completions",
     public apiKey: string = process.env.GROQ_API_KEY || process.env.API_KEY || "",
-    public modelName: string = "llama-3.3-70b-versatile"
+    public modelName: string = "llama-3.3-70b-versatile",
+    public timeoutMs: number = 60000
   ) {}
 
   async step(plan: PlanState, _turn: number, trace: HookPayload[]): Promise<ModelTurn> {
@@ -58,6 +59,8 @@ ${plan.summary()}
 
 Recent Execution Trace (Tool Outputs):
 ${traceStr}
+
+IMPORTANT: If a tool output contains "ok": false, the tool FAILED. Read the "error" field to understand why, and adjust your approach accordingly. Do not retry the same failing command without changing your strategy.
 `;
 
     const url = this.providerUrl;
@@ -77,14 +80,28 @@ ${traceStr}
     let backoffDelay = 1000;
 
     while (attempt < maxRetries) {
-      res = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${this.apiKey}`
-        },
-        body: JSON.stringify(requestBody)
-      });
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
+      try {
+        res = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${this.apiKey}`
+          },
+          body: JSON.stringify(requestBody),
+          signal: controller.signal
+        });
+      } catch (fetchErr: any) {
+        clearTimeout(timeoutId);
+        if (fetchErr.name === 'AbortError') {
+          console.log(`[Timeout] Request timed out after ${this.timeoutMs}ms. Retrying...`);
+          attempt++;
+          continue;
+        }
+        throw fetchErr;
+      }
+      clearTimeout(timeoutId);
 
       if (res.status === 429) {
         const retryAfter = res.headers.get('retry-after');
@@ -119,10 +136,11 @@ ${traceStr}
       throw new Error("Failed to parse model JSON: " + textResp);
     }
 
-    // Estimate tokens roughly based on Groq usage
+    // Calculate cost based on Groq pricing for llama-3.3-70b-versatile
+    // Input: $0.59/M tokens, Output: $0.79/M tokens
     const promptTokens = data.usage?.prompt_tokens || Math.floor(systemPrompt.length / 4);
     const completionTokens = data.usage?.completion_tokens || Math.floor(textResp.length / 4);
-    const cost = 0; // Free tier
+    const cost = (promptTokens * 0.59 + completionTokens * 0.79) / 1_000_000;
 
     let finalAnswer = parsed?.final_answer;
     if (parsed?.tool === null && !finalAnswer) {

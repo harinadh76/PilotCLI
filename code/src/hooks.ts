@@ -27,7 +27,11 @@ export class HookBus {
     const fns = this.hooks.get(event);
     if (!fns) return current;
     for (const fn of fns) {
-      current = fn(current) ?? current;
+      try {
+        current = fn(current) ?? current;
+      } catch (err: any) {
+        console.error(`[HookBus] Hook error on "${event}": ${err.message}`);
+      }
     }
     return current;
   }
